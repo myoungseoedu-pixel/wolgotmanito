@@ -141,7 +141,9 @@ code{font-family:inherit;background:#f2efe3;padding:0 6px;border-radius:5px}
 </style>
 <style>
 #qrPage{position:fixed;inset:0;z-index:20;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;overflow:auto;padding:16px;text-align:center}
-#qrPage h1,#qrPage p{margin:4px 0}.qrLead{font-size:22px}.qrBox{width:min(38vh,86vw);flex-shrink:0}
+#qrPage h1,#qrPage p{margin:4px 0}.qrLead{font-size:22px}.qrBox{width:min(34vh,86vw);flex-shrink:0}
+#qrPage .mast{margin:0 0 6px;flex-shrink:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}#qrPage .mast strong{font-size:clamp(34px,5vw,52px)}#qrPage .mast small{font-size:18px}
+
 #qrPage{justify-content:safe center}
 .qrWarn{border:6px solid #d8232f;background:#fff1c2;border-radius:18px;padding:14px 22px;max-width:680px;width:100%;color:#1d1d1d;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .qrWarn strong{display:block;color:#c4121f;font-size:clamp(24px,4.6vw,38px);line-height:1.3;word-break:keep-all}
@@ -2499,6 +2501,7 @@ const fill=(key,vars={})=>esc(T(key)).replace(/\{(이름|마니또|에게)\}/g,(
 
 let S=fresh(), storageOK=true;
 const migrate=()=>{
+  S.people.forEach(p=>p.note='');
   if(S.rules.avoidOpposite===undefined) S.rules.avoidOpposite=true;
   let fixed=false;
   S.people.forEach(p=>{const x=p.type==='학생'&&!p.grade&&splitGrade(p.name.replace(/\s+/g,''));if(x){p.name=x.name;p.grade=x.grade;fixed=true}});
@@ -2840,7 +2843,7 @@ function renderKiosk(){
     <input id="n" name="n${uid()}" autocomplete="off" autofocus><br><button class="p" id="find">${fill('inputBtn')}</button>
     <p class="bad pre">${esc(K.msg)}</p>`;
   }else if(K.step==='pick'){
-    h=`<h1>${fill('pickTitle')}</h1>${K.list.map(id=>`<button data-id="${id}">${esc(label(person(id)))}</button>`).join('')}<br><button id="back">${fill('backBtn')}</button>`;
+    h=`<h1>${fill('pickTitle')}</h1>${K.list.map(id=>`<button data-id="${id}">${esc(person(id).type==='교사'?full(person(id)):gradeText(person(id))+' '+person(id).name)}</button>`).join('')}<br><button id="back">${fill('backBtn')}</button>`;
   }else if(K.step==='confirm'){
     const p=person(K.id), who=p.type==='교사'?full(p):`${gradeText(p)} ${p.name}`;
     h=`<h1>${fill('confirmTitle',{이름:esc(who)})}</h1><p class="pre alert">${fill('confirmGuide',{이름:esc(who)})}</p>
@@ -2912,13 +2915,13 @@ function addPeople(text){
     // 이미 있는 사람에게 성별만 새로 알려 준 경우에는 성별만 채운다
     const old=sex&&S.people.find(p=>!p.sex&&p.name===names[0]&&(!grade||p.grade===grade));
     if(old){old.sex=sex;n++;continue}
-    S.people.push({id:uid(),name:names[0],type:type||'학생',grade,sex,note:names.slice(1).join(' ')}); n++;
+    S.people.push({id:uid(),name:names[0],type:type||'학생',grade,sex,note:''}); n++;
   }
   return n;
 }
 function viewPeople(el){
-  const count={}; S.people.forEach(p=>count[norm(p.name)]=(count[norm(p.name)]||0)+1);
-  const dup=S.people.filter(p=>count[norm(p.name)]>1&&!p.note);
+  const count={}; S.people.forEach(p=>count[norm(p.name)+gradeText(p)]=(count[norm(p.name)+gradeText(p)]||0)+1);
+  const dup=S.people.filter(p=>count[norm(p.name)+gradeText(p)]>1);
   const st=S.people.filter(p=>p.type==='학생').length;
   el.innerHTML=`<div class="card"><h2>명단 붙여넣기</h2>
   <p class="mut">한 줄에 한 명. 엑셀에서 복사해도 돼요. 예) <code>김하늘 3 여</code> · <code>박선생 교사</code><br>이미 넣은 명단에 성별만 채우려면 <code>이름 학년 성별</code>을 다시 붙여넣으면 돼요.</p>
@@ -2928,14 +2931,14 @@ function viewPeople(el){
   ${groups().map(g=>`<tr><th>${g.name}</th><td style="white-space:nowrap"><b>${g.list.length}명</b> <span class="mut">남 ${g.list.filter(p=>p.sex==='남').length} · 여 ${g.list.filter(p=>p.sex==='여').length}</span></td><td>${g.list.map(p=>`<span class="tag">${shortName(p)}</span>`).join('')}</td></tr>`).join('')}
   <tr><th>합계</th><td style="white-space:nowrap"><b>${S.people.length}명</b></td><td></td></tr></table></div></div>`:''}
   <div class="card"><h2>참여자 ${S.people.length}명 <span class="mut">(학생 ${st}, 선생님 ${S.people.length-st})</span></h2>
-  ${dup.length?`<div class="warn">이름이 같은 사람이 있어요: ${[...new Set(dup.map(p=>esc(p.name)))].join(', ')}. '별칭' 칸에 구분할 말을 적어 주세요.</div>`:''}
+  ${dup.length?`<div class="warn">같은 학년에 같은 이름이 두 번 있어요: ${[...new Set(dup.map(p=>esc(p.name)))].join(', ')}. 두 번 입력됐는지 확인해 주세요.</div>`:''}
   ${matchProblems().map(m=>`<div class="warn">${esc(m)}</div>`).join('')}
   ${S.rules.avoidOpposite&&S.people.some(p=>p.type==='학생'&&!p.sex)?`<div class="warn">성별이 비어 있는 학생이 ${S.people.filter(p=>p.type==='학생'&&!p.sex).length}명 있어요. 이성 매칭 최소화는 성별을 넣은 사람에게만 적용돼요.</div>`:''}
   ${filterBar('people')}
-  <div class="scroll" data-box="people"><table><tr><th>이름</th><th>구분</th><th>학년</th><th>성별</th><th>별칭(동명이인용)</th><th></th></tr>
+  <div class="scroll" data-box="people"><table><tr><th>이름</th><th>구분</th><th>학년</th><th>성별</th><th></th></tr>
   ${groupedRows(S.people,p=>p,6,(p,grp)=>`<tr data-p="${p.id}" ${attrs(grp,p)}><td><input type="text" data-f="name" value="${esc(p.name)}"></td>
   <td><select data-f="type"><option ${p.type==='학생'?'selected':''}>학생</option><option ${p.type==='교사'?'selected':''}>교사</option></select></td>
-  <td><input type="text" data-f="grade" value="${esc(p.grade)}"></td><td><select data-f="sex">${['','남','여'].map(x=>`<option value="${x}" ${(p.sex||'')===x?'selected':''}>${x||'-'}</option>`).join('')}</select></td><td><input type="text" data-f="note" value="${esc(p.note)}"></td>
+  <td><input type="text" data-f="grade" value="${esc(p.grade)}"></td><td><select data-f="sex">${['','남','여'].map(x=>`<option value="${x}" ${(p.sex||'')===x?'selected':''}>${x||'-'}</option>`).join('')}</select></td>
   <td><button class="d" data-del>삭제</button></td></tr>`)}</table><p class="mut" data-none hidden>해당하는 사람이 없어요.</p></div></div>`;
   bindFilter(el,'people');
   $('#add').onclick=()=>{if(!addPeople($('#ta').value))return say('추가할 이름이 없어요.');save();render()};
@@ -3337,7 +3340,7 @@ const studentURL=()=>location.href.split(/[?#]/)[0]+'?s';
 function showQR(){
   const q=qrcode(0,'M'); q.addData(studentURL()); q.make();
   const el=document.createElement('div'); el.id='qrPage';
-  el.innerHTML=`<h1>🎄 ${esc('연말 맞이 마니또')}</h1><div class="qrWarn"><strong>🚨 반드시 <u>내 이름만</u> 입력하세요! 🚨</strong>
+  el.innerHTML=`<div class="mast">${masthead()}</div><div class="qrWarn"><strong>🚨 반드시 <u>내 이름만</u> 입력하세요! 🚨</strong>
   <p>이름마다 <b>딱 한 번</b>만 볼 수 있어요.<br><b>다른 친구 이름은 절대 조회하지 않아요.</b></p>
   <small>내가 친구 이름을 누르면, 그 친구는 자기 마니또를 볼 수 없게 돼요.</small></div>
   <p class="qrLead">📷 태블릿 카메라로 아래 QR을 찍어요.</p>
