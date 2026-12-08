@@ -115,13 +115,13 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .mast{margin:2px 0 14px}
 .mast:empty{display:none}
 .mast svg{display:block;margin:0 auto 2px;width:62px;height:30px}
-.mast small{display:flex;justify-content:center;align-items:center;gap:12px;color:#25804a;font-size:17px;font-weight:700;letter-spacing:.34em;text-indent:.34em}
+.mast small{display:flex;justify-content:center;align-items:center;gap:12px;color:#25804a;white-space:nowrap;font-size:min(30px,6.2vw);font-weight:700;letter-spacing:.34em;text-indent:.34em}
 .mast small::before,.mast small::after{content:"";width:34px;height:1.5px;background:#c9a45c}
 .mast strong{display:block;font-size:46px;font-weight:900;line-height:1.25;letter-spacing:-.02em;color:#1f6b3e;word-break:keep-all}
 .mast strong em{font-style:normal;color:#cc2f39}
 .mast.mini{margin:0 0 6px}
 .mast.mini svg{display:none}
-.mast.mini small{font-size:13px}
+.mast.mini small{font-size:min(22px,5.5vw)}
 .mast.mini strong{font-size:27px}
 .xmas .box h1{font-size:25px;color:#3d2f2c;border-top:1.5px dashed #dccfae;padding-top:14px}
 .xmas .box h1{font-size:36px;font-weight:900;color:#cc2f39;padding-top:12px;word-break:keep-all}
@@ -137,6 +137,20 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .xmas .snow i{color:inherit}
 .xmas .ground{box-shadow:0 -6px 18px rgba(110,160,205,.28)}
 @media print{header,nav,.noprint{display:none!important}body{background:#fff}.card{border:0;padding:0}}
+#printResult{display:none}
+@media print{
+@page{size:A4;margin:14mm 12mm}
+body.printing>*:not(#printResult){display:none!important}
+body.printing #printResult{display:block;color:#222;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#printResult h1{margin:0 0 4px;text-align:center;color:#1f6b3e;font-size:20pt}
+#printResult .sub{margin:0 0 12px;text-align:center;color:#666;font-size:10pt}
+#printResult table{width:99.6%;margin:0 auto;table-layout:fixed;border-collapse:collapse;font-size:10.5pt}
+#printResult th,#printResult td{border:1px solid #cfc8b4;padding:4px 6px;text-align:center}
+#printResult th{background:#1f6b3e;color:#fff}
+#printResult tr{break-inside:avoid}
+#printResult .grp td{background:#fdedec;color:#b3202a;font-weight:700;text-align:left;break-after:avoid}
+#printResult .secret{margin-top:10px;color:#888;font-size:9pt}
+}
 code{font-family:inherit;background:#f2efe3;padding:0 6px;border-radius:5px}
 </style>
 <style>
@@ -3008,6 +3022,82 @@ function runMatch(){
   if(!m) return say('맞뽑기 없이 연결하는 방법을 찾지 못했어요. 제외 조합을 조금 줄여 주세요.');
   S.match=m; S.confirmed=false; S.viewed={}; Object.values(S.gifts).forEach(g=>g.delivered=false);  save(); render(); return true;
 }
+/* ---------- 전체 결과 내보내기 ---------- */
+function resultRows(){
+  let no=0;
+  return groups().map(g=>({name:g.name,list:g.list.filter(p=>S.match[p.id]).map(p=>{
+    const r=person(S.match[p.id]);
+    const memo=[fixedTo(p.id)===r.id?'지정':'',opposite(p.id,r.id)?'이성':'',sameGrade(p.id,r.id)?'같은 학년':''].filter(Boolean).join(', ');
+    return [++no,gradeText(p),p.name,gradeText(r),r.name,memo];
+  })})).filter(g=>g.list.length);
+}
+const RESULT_HEAD=['번호','학년','보내는 사람','학년','마니또(받는 사람)','비고'];
+const resultTitle=()=>`${T('school').replace(/\s*\n\s*/g,' ').trim()} 매칭 결과`;
+const resultSub=()=>{const d=new Date();return `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 기준 · 총 ${Object.keys(S.match).length}명 · ${S.confirmed?'확정':'확정 전(검토용)'}`};
+
+function printResult(){
+  document.getElementById('printResult')?.remove();
+  const el=document.createElement('div'); el.id='printResult';
+  el.innerHTML=`<h1>🎄 ${esc(resultTitle())}</h1><p class="sub">${esc(resultSub())}</p>
+  <table><colgroup><col style="width:8%"><col style="width:11%"><col style="width:23%"><col style="width:11%"><col style="width:27%"><col style="width:20%"></colgroup>
+  <thead><tr>${RESULT_HEAD.map(h=>`<th>${h}</th>`).join('')}</tr></thead>
+  ${resultRows().map(g=>`<tbody><tr class="grp"><td colspan="6">${esc(g.name)} · ${g.list.length}명</td></tr>${g.list.map(r=>`<tr>${r.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>`).join('')}</table>
+  <p class="secret">※ 마니또는 비밀이에요. 확인하신 뒤 파일과 인쇄물이 아이들에게 보이지 않게 해 주세요.</p>`;
+  document.body.append(el); document.body.classList.add('printing');
+  const done=()=>{el.remove();document.body.classList.remove('printing');removeEventListener('afterprint',done)};
+  addEventListener('afterprint',done);
+  const title=document.title; document.title=resultTitle(); // PDF 파일 이름이 된다
+  window.print(); document.title=title;
+}
+
+/* 엑셀 파일(.xlsx)을 직접 만든다: 압축하지 않은 zip 안에 XML 몇 개 */
+function zipStore(files){
+  const enc=new TextEncoder(), table=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+  const crc=b=>{let c=0xffffffff;for(const x of b)c=table[(c^x)&255]^(c>>>8);return (c^0xffffffff)>>>0};
+  const u16=n=>[n&255,(n>>>8)&255], u32=n=>[...u16(n&0xffff),...u16(n>>>16)];
+  const parts=[], dir=[]; let at=0;
+  for(const [name,text] of files){
+    const n=enc.encode(name), d=enc.encode(text), common=[...u16(20),...u16(0x800),...u16(0),...u16(0),...u16(0x21),...u32(crc(d)),...u32(d.length),...u32(d.length),...u16(n.length),...u16(0)];
+    parts.push(new Uint8Array([...u32(0x04034b50),...common]),n,d);
+    dir.push(new Uint8Array([...u32(0x02014b50),...u16(20),...common,...u16(0),...u16(0),...u16(0),...u32(0),...u32(at)]),n);
+    at+=30+n.length+d.length;
+  }
+  const size=dir.reduce((a,b)=>a+b.length,0);
+  return [...parts,...dir,new Uint8Array([...u32(0x06054b50),...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(size),...u32(at),...u16(0)])];
+}
+function saveExcel(){
+  const x=s=>String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const cols='ABCDEF', rows=[], merges=['A1:F1','A2:F2'];
+  const row=(values,style,height)=>{const r=rows.length+1;rows.push(`<row r="${r}" ht="${height}" customHeight="1">${[...cols].map((c,i)=>{const v=values[i]??'';
+    return typeof v==='number'?`<c r="${c}${r}" s="${style}"><v>${v}</v></c>`:`<c r="${c}${r}" s="${style}" t="inlineStr"><is><t>${x(v)}</t></is></c>`}).join('')}</row>`);return r};
+  row([resultTitle()],1,34); row([resultSub()],2,20); row(RESULT_HEAD,3,24);
+  resultRows().forEach(g=>{const r=row([`${g.name} · ${g.list.length}명`],4,22);merges.push(`A${r}:F${r}`);g.list.forEach(v=>row(v,5,21))});
+  const ns='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"', head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const sheet=`${head}<worksheet ${ns}><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/>
+<cols>${[7,11,18,11,22,18].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.join('')}</sheetData>
+<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  const font=(size,color,bold)=>`<font>${bold?'<b/>':''}<sz val="${size}"/><color rgb="FF${color}"/><name val="맑은 고딕"/><family val="2"/></font>`;
+  const fill=c=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
+  const line=n=>`<${n} style="thin"><color rgb="FFCFC8B4"/></${n}>`;
+  const xf=(f,fl,b,h='center')=>`<xf numFmtId="0" fontId="${f}" fillId="${fl}" borderId="${b}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${h}" vertical="center"/></xf>`;
+  const styles=`${head}<styleSheet ${ns}><fonts count="6">${font(11,'222222')}${font(18,'1F6B3E',1)}${font(10,'777777')}${font(11,'FFFFFF',1)}${font(11,'B3202A',1)}${font(11,'222222')}</fonts>
+<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('1F6B3E')}${fill('FDEDEC')}</fills>
+<borders count="2"><border/><border>${line('left')}${line('right')}${line('top')}${line('bottom')}</border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="6">${xf(0,0,0)}${xf(1,0,0)}${xf(2,0,0)}${xf(3,2,1)}${xf(4,3,1,'left')}${xf(5,0,1)}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships', ct='application/vnd.openxmlformats-officedocument.spreadsheetml';
+  const data=zipStore([
+    ['[Content_Types].xml',`${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ct}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}.styles+xml"/></Types>`],
+    ['_rels/.rels',`${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml',`${head}<workbook ${ns} xmlns:r="${rel}"><sheets><sheet name="매칭 결과" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">'매칭 결과'!$3:$3</definedName></definedNames></workbook>`],
+    ['xl/_rels/workbook.xml.rels',`${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml',styles],['xl/worksheets/sheet1.xml',sheet]]);
+  const a=document.createElement('a'), d=new Date();
+  a.href=URL.createObjectURL(new Blob(data,{type:ct+'.sheet'}));
+  a.download=`마니또 매칭결과 ${d.getMonth()+1}월${d.getDate()}일.xlsx`;
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
 function viewMatch(el){
   const seen=S.people.filter(p=>S.viewed[p.id]), not=S.people.filter(p=>!S.viewed[p.id]);
   let top;
@@ -3022,6 +3112,7 @@ function viewMatch(el){
   ${S.confirmed&&seenView==='all'?`<div class="card"><h2>확인한 사람 ${seen.length}명</h2>${seen.map(p=>`<span class="tag">${esc(label(p))} <button data-re="${p.id}" style="padding:0 8px;font-size:12px">다시 열어주기</button></span>`).join('')||'<span class="mut">아직 없어요.</span>'}
   <h2 style="margin-top:18px">아직 안 본 사람 ${not.length}명</h2>${not.map(p=>`<span class="tag">${esc(label(p))}</span>`).join('')||'<span class="mut">모두 확인했어요 🎉</span>'}</div>`:''}
   ${S.match?`<div class="card"><h2>전체 결과</h2>
+  <div class="row" style="margin-bottom:12px"><button class="p" id="xls">📊 엑셀로 저장</button><button id="pdf">🖨️ PDF로 저장·인쇄</button></div>
   <input type="search" id="rq" placeholder="🔍 이름 검색" autocomplete="off" value="${esc(resultQuery)}" style="width:100%;max-width:320px">
   <div class="row" style="margin:10px 0">${['전체',...groups().map(g=>g.name)].map(n=>`<button class="chip" data-rg="${n}">${n}</button>`).join('')}</div>
   <div id="results"></div></div>`:''}`;
@@ -3047,6 +3138,7 @@ function viewMatch(el){
   if($('#run')) $('#run').onclick=runMatch;
   if($('#ok')) $('#ok').onclick=async()=>{if(matchProblems().length&&!await ask('조건에 맞지 않는 부분이 있어요. 그래도 확정할까요?'))return;S.confirmed=true;save();render()};
   if($('#bk2')) $('#bk2').onclick=backup;
+  if($('#xls')){$('#xls').onclick=saveExcel;$('#pdf').onclick=printResult}
   if($('#redo')) $('#redo').onclick=async()=>{
     if(!await askPin('확정을 취소하고 바로 다시 뽑아요.\n이미 확인한 아이들의 마니또도 바뀝니다.\n비밀번호를 넣어 주세요.'))return;
     S.confirmed=false; save(); render();
