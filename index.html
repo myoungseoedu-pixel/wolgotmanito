@@ -141,7 +141,14 @@ code{font-family:inherit;background:#f2efe3;padding:0 6px;border-radius:5px}
 </style>
 <style>
 #qrPage{position:fixed;inset:0;z-index:20;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;overflow:auto;padding:16px;text-align:center}
-#qrPage h1,#qrPage p{margin:4px 0}.qrLead{font-size:22px}.qrBox{width:min(58vh,86vw)}.qrBox svg{width:100%;height:auto;display:block}.qrUrl{word-break:break-all;font-size:15px}
+#qrPage h1,#qrPage p{margin:4px 0}.qrLead{font-size:22px}.qrBox{width:min(38vh,86vw);flex-shrink:0}
+#qrPage{justify-content:safe center}
+.qrWarn{border:6px solid #d8232f;background:#fff1c2;border-radius:18px;padding:14px 22px;max-width:680px;width:100%;color:#1d1d1d;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.qrWarn strong{display:block;color:#c4121f;font-size:clamp(24px,4.6vw,38px);line-height:1.3;word-break:keep-all}
+#qrPage .qrWarn p{font-size:clamp(19px,3vw,26px);line-height:1.5;margin:8px 0;word-break:keep-all}.qrWarn p b{color:#c4121f}
+.qrWarn small{display:block;font-size:17px;word-break:keep-all}
+@media print{.qrBox{width:105mm!important}#qrPage .bad{display:none}}
+.qrBox svg{width:100%;height:auto;display:block}.qrUrl{word-break:break-all;font-size:15px}
 #saveState{font-size:14px;margin-right:8px;color:#fff}
 @media print{body.qr #app{display:none}body.qr #qrPage{position:static}.qrBtns{display:none!important}}
 </style>
@@ -3330,7 +3337,10 @@ const studentURL=()=>location.href.split(/[?#]/)[0]+'?s';
 function showQR(){
   const q=qrcode(0,'M'); q.addData(studentURL()); q.make();
   const el=document.createElement('div'); el.id='qrPage';
-  el.innerHTML=`<h1>🎄 ${esc('연말 맞이 마니또')}</h1><p class="qrLead">태블릿 카메라로 찍고, <b>내 이름만</b> 입력해요.</p>
+  el.innerHTML=`<h1>🎄 ${esc('연말 맞이 마니또')}</h1><div class="qrWarn"><strong>🚨 반드시 <u>내 이름만</u> 입력하세요! 🚨</strong>
+  <p>이름마다 <b>딱 한 번</b>만 볼 수 있어요.<br><b>다른 친구 이름은 절대 조회하지 않아요.</b></p>
+  <small>내가 친구 이름을 누르면, 그 친구는 자기 마니또를 볼 수 없게 돼요.</small></div>
+  <p class="qrLead">📷 태블릿 카메라로 아래 QR을 찍어요.</p>
   <div class="qrBox">${q.createSvgTag({scalable:true,margin:2})}</div><p class="qrUrl">${esc(studentURL())}</p>
   ${S.confirmed?'':'<p class="bad">아직 매칭을 확정하지 않아서, 지금 접속하면 "아직 정해지지 않았어요"가 보여요.</p>'}
   <div class="row qrBtns"><button class="p" id="qrPrint">인쇄</button><button id="qrCopy">주소 복사</button><button id="qrClose">닫기</button></div>`;
