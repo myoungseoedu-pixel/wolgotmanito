@@ -3205,6 +3205,11 @@ const gift=id=>{
     ['url','title','option','price','checked','ordered'].forEach(k=>delete g[k]);
   }
   if(!g.items.length) g.items.push(blankItem());
+  // 한 칸에 링크를 여러 개 붙여 넣었으면 품목으로 나눈다
+  if(g.items.some(it=>(it.url.match(/https?:\/\//g)||[]).length>1)){
+    g.items=g.items.flatMap(it=>{const us=it.url.match(/https?:\/\/[^\s"'<>,]+/g)||[];
+      return us.length>1?us.map((u,k)=>k?{...blankItem(),url:u}:{...it,url:u}):[it]});
+  }
   return g;
 };
 const filled=g=>g.items.map((it,i)=>({it,i})).filter(x=>x.it.url);
@@ -3283,6 +3288,59 @@ function importCard(){
   return `<div class="card noprint"><h2>네이버 폼 응답 붙여넣기</h2><p class="mut">응답을 엑셀로 열고, <b>제목 줄까지</b> 전체를 복사해 붙여넣으세요. 폼의 이름은 '선물을 보내는 사람'이에요.</p>
   <textarea id="ta">${paste?esc(paste.text):''}</textarea><button id="read">읽기</button>${preview}</div>`;
 }
+function orderRows(){
+  const recv=p=>person(S.match[p.id]);
+  const out=[]; let no=0;
+  for(const g of groups()){
+    [...g.list].filter(p=>S.match[p.id]&&(gift(p.id).force||gift(recv(p).id).letter)).sort((a,b)=>a.name.localeCompare(b.name,'ko')).forEach(p=>{
+      filled(gift(p.id)).forEach(o=>out.push({no:++no,from:label(p),to:label(recv(p)),id:((o.it.url.match(/detail\/(\d+)/)||[])[1])||'',title:o.it.title,option:o.it.option,price:Number(o.it.price)||0,hasPrice:o.it.price!=='',url:o.it.url}));
+    });
+  }
+  return out;
+}
+function saveOrderExcel(){
+  const rows=orderRows(), x=t=>String(t??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', ns='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  const cell=(c,r,v,st)=>typeof v==='number'?`<c r="${c}${r}" s="${st}"><v>${v}</v></c>`:v&&v.f?`<c r="${c}${r}" s="${st}"><f>${v.f}</f><v>${v.v}</v></c>`:`<c r="${c}${r}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  const sheet=(title,sub,headers,body,total,widths)=>{
+    const L='ABCDEFGHIJ', n=headers.length, last=L[n-1], rs=[];
+    const row=(r,vals,sts,ht)=>rs.push(`<row r="${r}" ht="${ht}" customHeight="1">${vals.map((v,i)=>cell(L[i],r,v,sts[i])).join('')}</row>`);
+    row(1,[title,...Array(n-1).fill('')],Array(n).fill(4),30); row(2,[sub,...Array(n-1).fill('')],Array(n).fill(0),20);
+    row(3,headers,Array(n).fill(1),24);
+    body.forEach((b,i)=>row(4+i,b.v,b.s,b.ht||22));
+    const tr=4+body.length; row(tr,total(4,tr-1),total.styles,26);
+    return `${head}<worksheet ${ns}><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="20"/><cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rs.join('')}</sheetData><mergeCells count="2"><mergeCell ref="A1:${last}1"/><mergeCell ref="A2:${last}2"/></mergeCells><autoFilter ref="A3:${last}${3+body.length}"/><pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  };
+  const d=new Date(), sum=rows.reduce((t,r)=>t+r.price,0), noPrice=rows.filter(r=>!r.hasPrice).length;
+  const sub=`${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 기준 · 물품 ${rows.length}개 · 합계 ${sum.toLocaleString()}원${noPrice?` · 가격 미입력 ${noPrice}개`:''}`;
+  // 시트1: 줄마다 한 품목 (스타일 2 글자, 3 숫자, 5 링크 글자)
+  const s1=sheet('마니또 선물 주문 목록',sub,['번호','보내는 사람','받는 사람','상품번호','상품명','옵션','가격(원)','링크'],
+    rows.map(r=>({v:[r.no,r.from,r.to,r.id,r.title,r.option,r.hasPrice?r.price:'',r.url],s:[6,2,2,2,7,7,3,7],ht:r.title.length>26?34:22})),
+    Object.assign((a,b)=>['합계','','','','','',{f:`SUM(G${a}:G${b})`,v:sum},''],{styles:[8,8,8,8,8,8,9,8]}),[6,17,17,11,46,14,12,60]);
+  // 시트2: 같은 상품끼리 모아서 수량·금액 (견적서와 비교)
+  const by=new Map();
+  rows.forEach(r=>{const k=r.id||r.url; const e=by.get(k)||{id:r.id,title:r.title,opts:new Set(),n:0,price:r.price,sum:0,url:r.url}; e.n++; e.sum+=r.price; if(r.option)e.opts.add(r.option); if(r.price>e.price)e.price=r.price; if(!e.title)e.title=r.title; by.set(k,e)});
+  const items=[...by.values()].sort((a,b)=>a.title.localeCompare(b.title,'ko'));
+  const s2=sheet('상품별 집계 (견적서 비교용)',`같은 상품번호끼리 모았어요 · 상품 ${items.length}종 · 합계 ${sum.toLocaleString()}원`,['상품번호','상품명','옵션','수량','단가(원)','금액(원)','링크'],
+    items.map(e=>({v:[e.id,e.title,[...e.opts].join(', '),e.n,e.price,e.sum,e.url],s:[2,7,7,6,3,3,7],ht:e.title.length>26?34:22})),
+    Object.assign((a,b)=>['합계','','',{f:`SUM(D${a}:D${b})`,v:rows.length},'',{f:`SUM(F${a}:F${b})`,v:sum},''],{styles:[8,8,8,10,8,9,8]}),[11,46,18,8,12,14,60]);
+  const font=(sz,col,b)=>`<font>${b?'<b/>':''}<sz val="${sz}"/><color rgb="FF${col}"/><name val="맑은 고딕"/><family val="2"/></font>`;
+  const fill=c=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
+  const ln=n=>`<${n} style="thin"><color rgb="FFCFC8B4"/></${n}>`;
+  const xf=(f,fl,b,h,nf=0,wrap=0)=>`<xf numFmtId="${nf}" fontId="${f}" fillId="${fl}" borderId="${b}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1" applyNumberFormat="1"><alignment horizontal="${h}" vertical="center"${wrap?' wrapText="1"':''}/></xf>`;
+  const styles=`${head}<styleSheet ${ns}><fonts count="4">${font(11,'222222')}${font(11,'FFFFFF',1)}${font(11,'222222',1)}${font(16,'1F6B3E',1)}</fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('1F6B3E')}${fill('FFF1C2')}</fills><borders count="2"><border/><border>${ln('left')}${ln('right')}${ln('top')}${ln('bottom')}</border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="11">${xf(0,0,0,'left')}${xf(1,2,1,'center')}${xf(0,0,1,'left')}${xf(0,0,1,'right',3)}${xf(3,0,0,'left')}${xf(0,0,1,'left')}${xf(0,0,1,'center')}${xf(0,0,1,'left',0,1)}${xf(2,3,1,'center')}${xf(2,3,1,'right',3)}${xf(2,3,1,'center',3)}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships', ct='application/vnd.openxmlformats-officedocument.spreadsheetml';
+  const data=zipStore([
+    ['[Content_Types].xml',`${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ct}.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="${ct}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}.styles+xml"/></Types>`],
+    ['_rels/.rels',`${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml',`${head}<workbook ${ns} xmlns:r="${rel}"><sheets><sheet name="주문 목록" sheetId="1" r:id="rId1"/><sheet name="상품별 집계" sheetId="2" r:id="rId2"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'주문 목록'!$A$3:$H$${3+rows.length}</definedName><definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">'상품별 집계'!$A$3:$G$${3+items.length}</definedName></definedNames></workbook>`],
+    ['xl/_rels/workbook.xml.rels',`${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${rel}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml',styles],['xl/worksheets/sheet1.xml',s1],['xl/worksheets/sheet2.xml',s2]]);
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(data,{type:ct+'.sheet'}));
+  a.download=`마니또 주문목록 ${d.getMonth()+1}월${d.getDate()}일.xlsx`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
 function viewGift(el){
   if(!S.match||!S.confirmed){el.innerHTML='<div class="card">매칭을 확정한 뒤에 선물을 정리할 수 있어요.</div>';return}
   const givers=S.people.filter(p=>S.match[p.id]), recv=p=>person(S.match[p.id]);
@@ -3321,6 +3379,7 @@ function viewGift(el){
     const sum=rows.reduce((t,x)=>t+(Number(x.it.price)||0),0), noPrice=rows.filter(x=>x.it.price==='').length;
     const why=p=>`받는 사람 <b>${esc(recv(p).name)}</b>의 편지 미제출`;
     body=`<div class="card"><h2>주문 목록</h2>
+    <div class="row noprint" style="margin-bottom:8px"><button class="p" id="xlsO">📊 주문 목록 엑셀로 내려받기</button><span class="mut">견적서와 비교하기 좋게 상품별 집계 시트도 들어 있어요</span></div>
     <div class="totalbox"><div><span>전체 합계</span><b>${sum.toLocaleString()}원</b></div><div><span>주문할 물품</span><b>${rows.length}개</b></div><div><span>선물 받는 사람</span><b>${ready.length}명</b></div></div>
     ${noPrice?`<p class="bad">가격이 비어 있는 물품 ${noPrice}개는 합계에 빠져 있어요.</p>`:''}
     ${rows.length?`<div class="row noprint" style="margin-bottom:10px"><span class="mut">학년 나누는 기준</span>${[['send','보내는 사람'],['recv','받는 사람']].map(([k,t])=>`<button class="chip ${F.order.basis===k?'on':''}" data-basis="${k}">${t}</button>`).join('')}</div>
@@ -3332,12 +3391,16 @@ function viewGift(el){
     ${dropped.map(p=>{const g=gift(p.id);return `<tr><td>${esc(label(p))}</td><td>${esc(label(recv(p)))}</td><td>${filled(g).map(o=>`<div>${esc(itemName(o.it))} ${linkA(o.it.url)}${o.it.ordered?' <span class="bad">이미 주문 체크됨</span>':''}</div>`).join('')}</td><td style="white-space:nowrap">${money(giftTotal(g)||'')}</td><td class="bad">${why(p)}</td><td class="noprint"><button type="button" class="p" data-force="${p.id}">주문에 포함</button></td></tr>`}).join('')}</table></div></div>`:''}
     <div class="card noprint"><button onclick="print()">인쇄</button></div>`;
   }else{
-    const q=norm(F.find||'').toLowerCase();
-    const finder=has.filter(p=>!q||filled(gift(p.id)).some(o=>norm(o.it.title+' '+o.it.option).toLowerCase().includes(q)));
-    const finderRows=finder.flatMap(p=>filled(gift(p.id)).filter(o=>!q||norm(o.it.title+' '+o.it.option).toLowerCase().includes(q)).map(o=>({p,o})));
+    const findHtml=raw=>{
+      const q=norm(raw||'').toLowerCase(); if(!q) return '';
+      const hit=o=>norm(o.it.title+' '+o.it.option).toLowerCase().includes(q);
+      const rows=has.flatMap(p=>filled(gift(p.id)).filter(hit).map(o=>({p,o})));
+      return rows.length?`<table><tr><th>상품명</th><th>옵션</th><th>주는 사람</th><th></th><th>받는 사람</th><th>상태</th></tr>${rows.map(({p,o})=>`<tr><td>${esc(o.it.title||'(이름 미입력)')}</td><td>${esc(o.it.option)}</td><td><b>${esc(label(p))}</b></td><td>➜</td><td><b>${esc(label(recv(p)))}</b></td><td>${ready.includes(p)?(gift(p.id).delivered?'배부함':o.it.ordered?'주문됨':'주문 전'):'<span class="bad">주문 제외</span>'}</td></tr>`).join('')}</table>`:'<p class="mut">찾는 상품이 없어요.</p>';
+    };
+    window.__findHtml=findHtml;
     body=`<div class="card noprint"><h2>🔎 상품으로 찾기</h2><p class="mut">상품명(또는 옵션)을 입력하면 <b>누가 → 누구에게</b> 줄 선물인지 나와요.</p>
     <input type="search" id="find" placeholder="예) 슬라임" autocomplete="off" value="${esc(F.find||'')}" style="width:100%;max-width:320px">
-    <div class="scroll" id="findOut">${q?(finderRows.length?`<table><tr><th>상품명</th><th>옵션</th><th>주는 사람</th><th></th><th>받는 사람</th><th>상태</th></tr>${finderRows.map(({p,o})=>`<tr><td>${esc(o.it.title||'(이름 미입력)')}</td><td>${esc(o.it.option)}</td><td><b>${esc(label(p))}</b></td><td>➜</td><td><b>${esc(label(recv(p)))}</b></td><td>${ready.includes(p)?(gift(p.id).delivered?'배부함':o.it.ordered?'주문됨':'주문 전'):'<span class="bad">주문 제외</span>'}</td></tr>`).join('')}</table>`:'<p class="mut">찾는 상품이 없어요.</p>'):''}</div></div>
+    <div class="scroll" id="findOut">${findHtml(F.find)}</div></div>
     <div class="card"><h2>배부 목록 <span class="mut">(받는 사람 기준, 보낸 사람은 숨김)</span></h2>${filterBar('deliver')}<div class="scroll" data-box="deliver"><table><tr><th>받는 사람</th><th>상품명</th><th>옵션</th><th>상태</th><th>배부 완료</th></tr>
     ${groupedRows(givers,recv,5,(p,grp)=>{const g=gift(p.id),r=recv(p),ok=ready.includes(p),its=filled(g);
       const st=!its.length?'링크 미제출':ok?(its.every(o=>o.it.ordered)?'주문됨':'주문 전'):'전달 안 함';
@@ -3361,7 +3424,8 @@ function viewGift(el){
   });
   el.querySelectorAll('[data-force]').forEach(b=>b.onclick=()=>{gift(b.dataset.force).force=true;redraw()});
   el.querySelectorAll('[data-unforce]').forEach(b=>b.onclick=()=>{gift(b.dataset.unforce).force=false;redraw()});
-  if($('#find')) $('#find').oninput=e=>{F.find=e.target.value;const pos=e.target.selectionStart;rerender();const n=$('#find');n.focus();n.setSelectionRange(pos,pos)};
+  if($('#xlsO')) $('#xlsO').onclick=saveOrderExcel;
+  if($('#find')) $('#find').oninput=e=>{F.find=e.target.value;$('#findOut').innerHTML=window.__findHtml(F.find)};
   if($('#allLetter')) $('#allLetter').onclick=async()=>{if(await ask('모두 편지를 냈다고 체크할까요?')){givers.forEach(p=>gift(p.id).letter=true);redraw()}};
   if($('#read')) $('#read').onclick=()=>{const text=$('#ta').value;const rows=parseTable(text);if(rows.length<2)return say('제목 줄과 응답이 함께 있어야 해요.');paste={text,rows,cols:guessColumns(rows[0]),fix:{}};redraw()};
   el.querySelectorAll('[data-col]').forEach(s=>s.onchange=()=>{paste.cols[s.dataset.col]=+s.value;paste.fix={};redraw()});
