@@ -36,6 +36,7 @@ main{max-width:1200px;margin:0 auto;padding:20px}
 .warn{background:#fff1ee;border:1px solid #f3b8ae;border-radius:8px;padding:10px 12px;margin:10px 0}
 .ok{background:#eef8f0;border:1px solid #b7dcc0;border-radius:8px;padding:10px 12px;margin:10px 0}
 .scroll{overflow-x:auto}
+.fcard{border:2px solid #d9c7a3;border-radius:14px;padding:12px 14px;margin:10px 0;background:#fffdf7}.fcard.done{background:#eef8ee;border-color:#8cc58c}.fhead{font-size:17px;margin-bottom:8px}.fname{font-size:24px;font-weight:800}.fok{color:#1d7a33;font-weight:700}.fgift{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px dashed #e0d3b8}.fgift.off{opacity:.55}.fwho{min-width:110px;font-weight:700}.fits{flex:1}.fhit{background:#fff3b0;border-radius:6px;padding:2px 6px;font-weight:700}.fchk label{font-size:17px;font-weight:700;white-space:nowrap}.fchk input{width:24px;height:24px;vertical-align:middle}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;vertical-align:middle}
 th{background:#f6f1de;white-space:nowrap}
@@ -3380,6 +3381,7 @@ function viewGift(el){
     const why=p=>`받는 사람 <b>${esc(recv(p).name)}</b>의 편지 미제출`;
     body=`<div class="card"><h2>주문 목록</h2>
     <div class="row noprint" style="margin-bottom:8px"><button class="p" id="xlsO">📊 주문 목록 엑셀로 내려받기</button><span class="mut">견적서와 비교하기 좋게 상품별 집계 시트도 들어 있어요</span></div>
+    ${rows.length?`<div class="row noprint" style="margin-bottom:8px"><button class="p" id="ordAll">✅ 전부 주문 완료로 표시 (${rows.filter(x=>!x.it.ordered).length}개 남음)</button><button id="ordNone">전부 해제</button></div>`:''}
     <div class="totalbox"><div><span>전체 합계</span><b>${sum.toLocaleString()}원</b></div><div><span>주문할 물품</span><b>${rows.length}개</b></div><div><span>선물 받는 사람</span><b>${ready.length}명</b></div></div>
     ${noPrice?`<p class="bad">가격이 비어 있는 물품 ${noPrice}개는 합계에 빠져 있어요.</p>`:''}
     ${rows.length?`<div class="row noprint" style="margin-bottom:10px"><span class="mut">학년 나누는 기준</span>${[['send','보내는 사람'],['recv','받는 사람']].map(([k,t])=>`<button class="chip ${F.order.basis===k?'on':''}" data-basis="${k}">${t}</button>`).join('')}</div>
@@ -3391,20 +3393,32 @@ function viewGift(el){
     ${dropped.map(p=>{const g=gift(p.id);return `<tr><td>${esc(label(p))}</td><td>${esc(label(recv(p)))}</td><td>${filled(g).map(o=>`<div>${esc(itemName(o.it))} ${linkA(o.it.url)}${o.it.ordered?' <span class="bad">이미 주문 체크됨</span>':''}</div>`).join('')}</td><td style="white-space:nowrap">${money(giftTotal(g)||'')}</td><td class="bad">${why(p)}</td><td class="noprint"><button type="button" class="p" data-force="${p.id}">주문에 포함</button></td></tr>`}).join('')}</table></div></div>`:''}
     <div class="card noprint"><button onclick="print()">인쇄</button></div>`;
   }else{
+    const off={},tot={}; ready.forEach(p=>{const rid=recv(p).id; off[p.id]=tot[rid]||0; tot[rid]=off[p.id]+filled(gift(p.id)).length});
+    const numT=(p,k)=>tot[recv(p).id]>1?`<b>${off[p.id]+k+1}.</b> `:'';
+    const dlvProg=()=>{const rids=Object.keys(tot), done=rids.filter(r=>ready.filter(p=>recv(p).id===r).every(p=>gift(p.id).delivered)).length; return `<div><span>배부 완료</span><b>${done} / ${rids.length}명</b></div><div><span>남은 사람</span><b>${rids.length-done}명</b></div>`};
+    window.__dlvProg=dlvProg;
     const findHtml=raw=>{
       const q=norm(raw||'').toLowerCase(); if(!q) return '';
       const hit=o=>norm(o.it.title+' '+o.it.option).toLowerCase().includes(q);
-      const rows=has.flatMap(p=>filled(gift(p.id)).filter(hit).map(o=>({p,o})));
-      return rows.length?`<table><tr><th>상품명</th><th>옵션</th><th>주는 사람</th><th></th><th>받는 사람</th><th>상태</th></tr>${rows.map(({p,o})=>`<tr><td>${esc(o.it.title||'(이름 미입력)')}</td><td>${esc(o.it.option)}</td><td><b>${esc(label(p))}</b></td><td>➜</td><td><b>${esc(label(recv(p)))}</b></td><td>${ready.includes(p)?(gift(p.id).delivered?'배부함':o.it.ordered?'주문됨':'주문 전'):'<span class="bad">주문 제외</span>'}</td></tr>`).join('')}</table>`:'<p class="mut">찾는 상품이 없어요.</p>';
+      const hitP=has.filter(p=>filled(gift(p.id)).some(hit));
+      if(!hitP.length) return '<p class="mut">찾는 상품이 없어요.</p>';
+      const rids=[...new Set(hitP.map(p=>recv(p).id))];
+      return rids.map(rid=>{
+        const r=person(rid), gs=has.filter(p=>recv(p).id===rid), okGs=gs.filter(p=>ready.includes(p));
+        const cnt=okGs.reduce((n,p)=>n+filled(gift(p.id)).length,0);
+        const all=okGs.length>0&&okGs.every(p=>gift(p.id).delivered);
+        return `<div class="fcard ${all?'done':''}"><div class="fhead"><span class="fname">${esc(label(r))}</span> <span>에게 줄 선물 <b>${cnt}개</b></span>${all?' <span class="fok">✅ 배부 완료</span>':''}${okGs.length&&!all?` <button class="mini" data-fall="${rid}">모두 배부 완료</button>`:''}</div>
+        ${gs.map(p=>{const g=gift(p.id),ok=ready.includes(p);return `<div class="fgift ${ok?'':'off'}"><div class="fwho">${esc(label(p))} ➜</div><div class="fits">${filled(g).map((o,k)=>`<div class="${hit(o)?'fhit':''}">${ok?numT(p,k)||'• ':'• '}${hit(o)?'🔍 ':''}${esc(itemName(o.it))}${ok&&!o.it.ordered?' <span class="mut">(주문 전)</span>':''}</div>`).join('')}</div><div class="fchk">${ok?`<label><input type="checkbox" data-fdlv="${p.id}" ${g.delivered?'checked':''}> 배부 완료</label>`:'<span class="bad">주문 제외</span>'}</div></div>`}).join('')}</div>`;
+      }).join('');
     };
     window.__findHtml=findHtml;
     body=`<div class="card noprint"><h2>🔎 상품으로 찾기</h2><p class="mut">상품명(또는 옵션)을 입력하면 <b>누가 → 누구에게</b> 줄 선물인지 나와요.</p>
     <input type="search" id="find" placeholder="예) 슬라임" autocomplete="off" value="${esc(F.find||'')}" style="width:100%;max-width:320px">
     <div class="scroll" id="findOut">${findHtml(F.find)}</div></div>
-    <div class="card"><h2>배부 목록 <span class="mut">(받는 사람 기준, 보낸 사람은 숨김)</span></h2>${filterBar('deliver')}<div class="scroll" data-box="deliver"><table><tr><th>받는 사람</th><th>상품명</th><th>옵션</th><th>상태</th><th>배부 완료</th></tr>
+    <div class="card"><h2>배부 목록 <span class="mut">(받는 사람 기준, 보낸 사람은 숨김)</span></h2><div class="totalbox" id="dlvProg">${dlvProg()}</div>${filterBar('deliver')}<div class="scroll" data-box="deliver"><table><tr><th>받는 사람</th><th>상품명</th><th>옵션</th><th>상태</th><th>배부 완료</th></tr>
     ${groupedRows(givers,recv,5,(p,grp)=>{const g=gift(p.id),r=recv(p),ok=ready.includes(p),its=filled(g);
       const st=!its.length?'링크 미제출':ok?(its.every(o=>o.it.ordered)?'주문됨':'주문 전'):'전달 안 함';
-      return `<tr ${attrs(grp,r)}><td>${esc(label(r))}</td><td>${ok?its.map(o=>`<div>${esc(o.it.title||'(이름 미입력)')}</div>`).join(''):'-'}</td><td>${ok?its.map(o=>`<div>${esc(o.it.option)||'&nbsp;'}</div>`).join(''):''}</td><td>${st}</td><td><input type="checkbox" data-dlv="${p.id}" ${g.delivered?'checked':''} ${ok?'':'disabled'}></td></tr>`})}</table><p class="mut" data-none hidden>해당하는 사람이 없어요.</p></div>
+      return `<tr ${attrs(grp,r)}><td>${esc(label(r))}</td><td>${ok?its.map((o,k)=>`<div>${numT(p,k)}${esc(o.it.title||'(이름 미입력)')}</div>`).join(''):'-'}</td><td>${ok?its.map(o=>`<div>${esc(o.it.option)||'&nbsp;'}</div>`).join(''):''}</td><td>${st}</td><td><input type="checkbox" data-dlv="${p.id}" ${g.delivered?'checked':''} ${ok?'':'disabled'}></td></tr>`})}</table><p class="mut" data-none hidden>해당하는 사람이 없어요.</p></div>
     <p class="noprint"><button onclick="print()">인쇄</button></p></div>`;
   }
   el.innerHTML=`<div class="row noprint" style="margin-bottom:12px">${[['status','사람별 현황'],['order','주문 목록'],['deliver','배부 목록']].map(([k,t])=>`<button class="chip ${giftView===k?'on':''}" data-v="${k}">${t}</button>`).join('')}</div>${body}`;
@@ -3426,14 +3440,21 @@ function viewGift(el){
   el.querySelectorAll('[data-unforce]').forEach(b=>b.onclick=()=>{gift(b.dataset.unforce).force=false;redraw()});
   if($('#xlsO')) $('#xlsO').onclick=saveOrderExcel;
   if($('#find')) $('#find').oninput=e=>{F.find=e.target.value;$('#findOut').innerHTML=window.__findHtml(F.find)};
+  if($('#findOut')){const fo=$('#findOut'), refind=()=>{fo.innerHTML=window.__findHtml(F.find)};
+    const sync=id=>{const c=el.querySelector('input[data-dlv="'+id+'"]'); if(c) c.checked=gift(id).delivered};
+    fo.onchange=e=>{const c=e.target.closest('[data-fdlv]'); if(!c) return; gift(c.dataset.fdlv).delivered=c.checked; save(); sync(c.dataset.fdlv); refind(); prog()};
+    fo.onclick=e=>{const b=e.target.closest('[data-fall]'); if(!b) return; givers.filter(p=>recv(p).id===b.dataset.fall&&ready.includes(p)).forEach(p=>{gift(p.id).delivered=true;sync(p.id)}); save(); refind(); prog()}}
   if($('#allLetter')) $('#allLetter').onclick=async()=>{if(await ask('모두 편지를 냈다고 체크할까요?')){givers.forEach(p=>gift(p.id).letter=true);redraw()}};
   if($('#read')) $('#read').onclick=()=>{const text=$('#ta').value;const rows=parseTable(text);if(rows.length<2)return say('제목 줄과 응답이 함께 있어야 해요.');paste={text,rows,cols:guessColumns(rows[0]),fix:{}};redraw()};
   el.querySelectorAll('[data-col]').forEach(s=>s.onchange=()=>{paste.cols[s.dataset.col]=+s.value;paste.fix={};redraw()});
   el.querySelectorAll('[data-fix]').forEach(s=>s.onchange=()=>{paste.fix[s.dataset.fix]=s.value;redraw()});
   if($('#cancel')) $('#cancel').onclick=()=>{paste=null;redraw()};
   if($('#apply')) $('#apply').onclick=()=>{if(paste.cols.name<0||paste.cols.url<0)return say('이름 열과 링크 열을 골라 주세요.');const n=applyImport();paste=null;redraw();say(n+'명의 선물을 반영했어요.')};
+  if($('#ordAll')) $('#ordAll').onclick=async()=>{const t=ready.flatMap(p=>filled(gift(p.id)).map(o=>o.it)).filter(it=>!it.ordered); if(!t.length) return say('이미 모두 주문 완료로 표시되어 있어요.'); if(await ask('주문 목록의 '+t.length+'개 물품을 모두 주문 완료로 표시할까요?')){t.forEach(it=>it.ordered=true);redraw()}};
+  if($('#ordNone')) $('#ordNone').onclick=async()=>{const t=ready.flatMap(p=>filled(gift(p.id)).map(o=>o.it)).filter(it=>it.ordered); if(!t.length) return say('주문 완료로 표시된 물품이 없어요.'); if(await ask('주문 완료 표시 '+t.length+'개를 모두 해제할까요?')){t.forEach(it=>it.ordered=false);redraw()}};
   el.querySelectorAll('[data-ord]').forEach(c=>c.onchange=()=>{const [id,i]=c.dataset.ord.split(':');gift(id).items[+i].ordered=c.checked;redraw()});
-  el.querySelectorAll('[data-dlv]').forEach(c=>c.onchange=()=>{gift(c.dataset.dlv).delivered=c.checked;save()});
+  const prog=()=>{const b=$('#dlvProg'); if(b&&window.__dlvProg) b.innerHTML=window.__dlvProg()};
+  el.querySelectorAll('[data-dlv]').forEach(c=>c.onchange=()=>{gift(c.dataset.dlv).delivered=c.checked;save();prog(); if($('#findOut')&&F.find) $('#findOut').innerHTML=window.__findHtml(F.find)});
 }
 
 function viewText(el){
