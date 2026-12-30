@@ -160,6 +160,7 @@ body.printing #printResult{display:block;color:#222;-webkit-print-color-adjust:e
 #printResult td.arrow{color:#d8232f;font-size:16pt;line-height:1;font-weight:700}
 #printResult tr{break-inside:avoid}
 #printResult .grp td{background:#efebe0;color:#333;font-weight:700;text-align:left;break-after:avoid}
+#printResult.pub th.big{font-size:17pt;padding:8px 4px}#printResult.pub td.nm{font-size:15pt}#printResult.pub .grp td{background:#1f6b3e;color:#fff;font-size:15pt;padding:6px 10px}#printResult.pub td.give.nm{font-size:16pt}
 #printResult .secret{margin-top:10px;color:#888;font-size:9pt}
 }
 td.items .it{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
@@ -3043,6 +3044,11 @@ function runMatch(){
 /* review=true: 담임 검토용(선생님 이름 가림), false: 최종 공개용 */
 function resultRows(review){
   let no=0;
+  if(!review){ // 공개용: 받는 사람(나) 기준, 학년별로 '나에게 선물 준 마니또'를 보여 준다
+    const givers={}; Object.entries(S.match).forEach(([a,b])=>(givers[b]=givers[b]||[]).push(person(a)));
+    return groups().map(g=>({name:g.name==='교사'?'선생님':g.name,list:g.list.filter(r=>givers[r.id]).map(r=>{const gs=givers[r.id];
+      return [++no,gradeText(r),r.name,'◀',gs.map(x=>gradeText(x)).join(', '),gs.map(x=>x.name).join(', ')]})})).filter(g=>g.list.length);
+  }
   const show=p=>review&&p.type==='교사'?['선생님','🔒 비공개']:[gradeText(p),p.name];
   return groups().map(g=>{
     let list=g.list.filter(p=>S.match[p.id]).map(p=>({p,r:person(S.match[p.id])}));
@@ -3055,10 +3061,10 @@ function resultRows(review){
     })};
   }).filter(g=>g.list.length);
 }
-const resultTitle=review=>`${T('school').replace(/\s*\n\s*/g,' ').trim()} ${review?'(담임 검토용)':'결과 공개'}`;
+const resultTitle=review=>`${T('school').replace(/\s*\n\s*/g,' ').trim()} ${review?'(담임 검토용)':'공개'}`;
 const resultSub=review=>{
   const d=new Date(), total=`총 ${Object.keys(S.match).length}명`;
-  return review?`${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 기준 · ${total} · 선생님 이름은 가렸어요`:`주는 사람 ➜ 받는 사람 · ${total}`;
+  return review?`${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 기준 · ${total} · 선생님 이름은 가렸어요`:`내 이름을 찾아서, 나에게 선물 준 마니또가 누구인지 확인해 보세요 · ${total}`;
 };
 const RESULT_NOTE='※ 검토용 자료예요. 아이들에게 보이지 않게 해 주세요.';
 
@@ -3066,11 +3072,13 @@ function printResult(review){
   document.getElementById('printResult')?.remove();
   const el=document.createElement('div'); el.id='printResult';
   const widths=review?[8,10,20,8,10,20,24]:[10,13,28,10,13,26];
-  const cls=['no','give','give nm','arrow','take','take nm','memo'];
+  const cls=review?['no','give','give nm','arrow','take','take nm','memo']:['no','take','take nm','arrow','give','give nm'];
+  el.className=review?'':'pub';
   el.innerHTML=`<h1>🎄 ${esc(resultTitle(review))}</h1><p class="sub">${esc(resultSub(review))}</p>
   <table><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup>
-  <thead><tr><th rowspan="2">번호</th><th colspan="2" class="hg">🎁 주는 사람</th><th rowspan="2" class="ha">➜</th><th colspan="2" class="hr">💝 받는 사람</th>${review?'<th rowspan="2">비고</th>':''}</tr>
-  <tr><th class="hg">학년</th><th class="hg">이름</th><th class="hr">학년</th><th class="hr">이름</th></tr></thead>
+  <thead>${review?`<tr><th rowspan="2">번호</th><th colspan="2" class="hg">🎁 주는 사람</th><th rowspan="2" class="ha">➜</th><th colspan="2" class="hr">💝 받는 사람</th><th rowspan="2">비고</th></tr>
+  <tr><th class="hg">학년</th><th class="hg">이름</th><th class="hr">학년</th><th class="hr">이름</th></tr>`:`<tr><th rowspan="2">번호</th><th colspan="2" class="hr big">💝 받는 사람 (나)</th><th rowspan="2" class="ha">◀</th><th colspan="2" class="hg big">🎁 나에게 선물 준 마니또</th></tr>
+  <tr><th class="hr">학년</th><th class="hr">이름</th><th class="hg">학년</th><th class="hg">이름</th></tr>`}</thead>
   ${resultRows(review).map(g=>`<tbody><tr class="grp"><td colspan="${widths.length}">${esc(g.name)} · ${g.list.length}명</td></tr>${g.list.map(r=>`<tr>${r.map((v,i)=>`<td class="${cls[i]}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>`).join('')}</table>
   ${review?`<p class="secret">${RESULT_NOTE}</p>`:''}`;
   document.body.append(el); document.body.classList.add('printing');
@@ -3115,9 +3123,11 @@ function saveExcel(review){
   const row=(values,style,height)=>{const r=rows.length+1;rows.push(`<row r="${r}" ht="${height}" customHeight="1">${[...cols].map((c,i)=>{const v=values[i]??'', st=typeof style==='number'?style:style[i];
     return typeof v==='number'?`<c r="${c}${r}" s="${st}"><v>${v}</v></c>`:`<c r="${c}${r}" s="${st}" t="inlineStr"><is><t>${x(v)}</t></is></c>`}).join('')}</row>`);return r};
   row([resultTitle(review)],1,34); row([resultSub(review)],2,20);
-  row(['번호','🎁 주는 사람','','➜','💝 받는 사람','','비고'],[3,3,3,3,6,6,3],24);
-  row(['','학년','이름','','학년','이름',''],[3,3,3,3,6,6,3],22);
-  resultRows(review).forEach(g=>{const r=row([`${g.name} · ${g.list.length}명`],4,22);merges.push(`A${r}:${last}${r}`);g.list.forEach(v=>row(v,[5,7,8,9,10,11,5],23))});
+  if(review){row(['번호','🎁 주는 사람','','➜','💝 받는 사람','','비고'],[3,3,3,3,6,6,3],24);
+  row(['','학년','이름','','학년','이름',''],[3,3,3,3,6,6,3],22)}
+  else{row(['번호','💝 받는 사람 (나)','','◀','🎁 나에게 선물 준 마니또',''],[3,13,13,3,12,12],32);
+  row(['','학년','이름','','학년','이름'],[3,6,6,3,3,3],22)}
+  resultRows(review).forEach(g=>{const r=row([`${g.name} · ${g.list.length}명`],4,22);merges.push(`A${r}:${last}${r}`);g.list.forEach(v=>row(v,review?[5,7,8,9,10,11,5]:[5,10,11,9,7,8],review?23:26))});
   if(review){const r=row([RESULT_NOTE],2,24);merges.push(`A${r}:${last}${r}`)}
   const ns='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"', head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
   const sheet=`${head}<worksheet ${ns}><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/>
@@ -3127,11 +3137,11 @@ function saveExcel(review){
   const fill=c=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
   const line=n=>`<${n} style="thin"><color rgb="FFCFC8B4"/></${n}>`;
   const xf=(f,fl,b,h='center')=>`<xf numFmtId="0" fontId="${f}" fillId="${fl}" borderId="${b}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${h}" vertical="center"/></xf>`;
-  const styles=`${head}<styleSheet ${ns}><fonts count="9">${font(11,'222222')}${font(18,'1F6B3E',1)}${font(10,'777777')}${font(11,'FFFFFF',1)}${font(11,'333333',1)}${font(11,'222222')}${font(12,'14502D',1)}${font(16,'D8232F',1)}${font(12,'9E1720',1)}</fonts>
+  const styles=`${head}<styleSheet ${ns}><fonts count="10">${font(11,'222222')}${font(18,'1F6B3E',1)}${font(10,'777777')}${font(11,'FFFFFF',1)}${font(11,'333333',1)}${font(11,'222222')}${font(12,'14502D',1)}${font(16,'D8232F',1)}${font(12,'9E1720',1)}${font(14,'FFFFFF',1)}</fonts>
 <fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('1F6B3E')}${fill('EFEBE0')}${fill('B3202A')}${fill('E8F5EC')}${fill('FDEDEC')}</fills>
 <borders count="2"><border/><border>${line('left')}${line('right')}${line('top')}${line('bottom')}</border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="12">${xf(0,0,0)}${xf(1,0,0)}${xf(2,0,0)}${xf(3,2,1)}${xf(4,3,1,'left')}${xf(5,0,1)}${xf(3,4,1)}${xf(5,5,1)}${xf(6,5,1)}${xf(7,0,1)}${xf(5,6,1)}${xf(8,6,1)}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+<cellXfs count="14">${xf(0,0,0)}${xf(1,0,0)}${xf(2,0,0)}${xf(3,2,1)}${xf(4,3,1,'left')}${xf(5,0,1)}${xf(3,4,1)}${xf(5,5,1)}${xf(6,5,1)}${xf(7,0,1)}${xf(5,6,1)}${xf(8,6,1)}${xf(9,2,1)}${xf(9,4,1)}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships', ct='application/vnd.openxmlformats-officedocument.spreadsheetml';
   const data=zipStore([
     ['[Content_Types].xml',`${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ct}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}.styles+xml"/></Types>`],
