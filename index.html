@@ -160,7 +160,7 @@ body.printing #printResult{display:block;color:#222;-webkit-print-color-adjust:e
 #printResult td.arrow{color:#d8232f;font-size:16pt;line-height:1;font-weight:700}
 #printResult tr{break-inside:avoid}
 #printResult .grp td{background:#efebe0;color:#333;font-weight:700;text-align:left;break-after:avoid}
-#printResult.pub th.big{font-size:17pt;padding:8px 4px}#printResult.pub td.nm{font-size:15pt}#printResult.pub .grp td{background:#1f6b3e;color:#fff;font-size:15pt;padding:6px 10px}#printResult.pub td.give.nm{font-size:16pt}
+#printResult svg{width:16mm;height:7mm;display:block;margin:auto}#printResult.pub{--k:1}#printResult.pub th.big{font-size:17pt;padding:8px 4px}#printResult.pub td{font-size:calc(10.5pt*var(--k));padding:calc(4px*var(--k)) 6px}#printResult.pub td.nm{font-size:calc(15pt*var(--k))}#printResult.pub .grp td{background:#1f6b3e;color:#fff;font-size:calc(15pt*var(--k));padding:calc(6px*var(--k)) 10px}#printResult.pub td.give.nm{font-size:calc(16pt*var(--k))}#printResult.pub td.arrow{font-size:0;line-height:0;padding:calc(3px*var(--k)) 2px}#printResult.pub td.arrow svg{height:calc(7mm*var(--k));width:calc(16mm*var(--k))}
 #printResult .secret{margin-top:10px;color:#888;font-size:9pt}
 }
 td.items .it{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
@@ -3061,7 +3061,7 @@ function resultRows(review){
     })};
   }).filter(g=>g.list.length);
 }
-const CUPID=`<svg viewBox="0 0 70 28" style="width:16mm;height:7mm;display:block;margin:auto"><path d="M12 14H66" stroke="#d8232f" stroke-width="3" stroke-linecap="round"/><path d="M20 3 4 14l16 11z" fill="#d8232f"/><path transform="translate(42 14) scale(.6) translate(-42 -13.5)" d="M42 19.6C37 16.6 34.4 14.1 34.4 11.2A3.8 3.8 0 0 1 42 10.2 3.8 3.8 0 0 1 49.6 11.2C49.6 14.1 47 16.6 42 19.6Z" fill="#fff" stroke="#fff" stroke-width="4.6" stroke-linejoin="round"/><path transform="translate(42 14) scale(.6) translate(-42 -13.5)" d="M42 19.6C37 16.6 34.4 14.1 34.4 11.2A3.8 3.8 0 0 1 42 10.2 3.8 3.8 0 0 1 49.6 11.2C49.6 14.1 47 16.6 42 19.6Z" fill="#ff7b95" stroke="#ff7b95" stroke-width="2.4" stroke-linejoin="round"/></svg>`;
+const CUPID=`<svg viewBox="0 0 70 28"><path d="M12 14H66" stroke="#d8232f" stroke-width="3" stroke-linecap="round"/><path d="M20 3 4 14l16 11z" fill="#d8232f"/><path transform="translate(42 14) scale(.6) translate(-42 -13.5)" d="M42 19.6C37 16.6 34.4 14.1 34.4 11.2A3.8 3.8 0 0 1 42 10.2 3.8 3.8 0 0 1 49.6 11.2C49.6 14.1 47 16.6 42 19.6Z" fill="#fff" stroke="#fff" stroke-width="4.6" stroke-linejoin="round"/><path transform="translate(42 14) scale(.6) translate(-42 -13.5)" d="M42 19.6C37 16.6 34.4 14.1 34.4 11.2A3.8 3.8 0 0 1 42 10.2 3.8 3.8 0 0 1 49.6 11.2C49.6 14.1 47 16.6 42 19.6Z" fill="#ff7b95" stroke="#ff7b95" stroke-width="2.4" stroke-linejoin="round"/></svg>`;
 const resultTitle=review=>`${T('school').replace(/\s*\n\s*/g,' ').trim()} ${review?'(담임 검토용)':'공개'}`;
 const resultSub=review=>{
   const d=new Date(), total=`총 ${Object.keys(S.match).length}명`;
@@ -3085,6 +3085,18 @@ function printResult(review){
   ${resultRows(review).map(g=>`<tbody><tr class="grp"><td colspan="${widths.length}">${esc(g.name)} · ${g.list.length}명</td></tr>${g.list.map(r=>`<tr>${r.map((v,i)=>`<td class="${cls[i]}">${v==='◀'?CUPID:esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>`).join('')}</table>
   ${review?`<p class="secret">${RESULT_NOTE}</p>`:''}`;
   document.body.append(el); document.body.classList.add('printing');
+  if(!review){ // 두 장 안에 들어오도록 글자·줄 간격을 자동으로 줄인다 (A4 본문 186mm × 269mm)
+    // 인쇄용 스타일은 인쇄할 때만 적용되므로, 잠깐 같은 스타일을 화면에도 적용해서 높이를 잰다
+    const css=[...document.querySelectorAll('style')].map(t=>t.textContent).join('\n').match(/@media print\{\s*@page[\s\S]*?\n\}\n/);
+    const tmp=document.createElement('style'); tmp.textContent=css?css[0].replace(/^@media print\{/,'').replace(/\}\s*$/,''):''; document.head.append(tmp);
+    el.style.cssText='display:block;width:186mm;position:absolute;left:-9999px;top:0';
+    const pageH=269*96/25.4;
+    for(let k=1;k>=0.45;k=Math.round((k-0.04)*100)/100){ el.style.setProperty('--k',k);
+      const th=el.querySelector('thead').offsetHeight, rowH=Math.max(...[...el.querySelectorAll('tbody tr')].map(r=>r.offsetHeight));
+      // 둘째 장에도 머리글이 반복되고, 쪽 끝에서 줄이 안 잘리도록 밀리는 여유를 뺀다
+      if(el.offsetHeight+th+2*rowH*2+10<=pageH*2) break }
+    tmp.remove(); el.style.cssText='width:186mm;--k:'+el.style.getPropertyValue('--k');
+  }
   const done=()=>{el.remove();document.body.classList.remove('printing');removeEventListener('afterprint',done)};
   addEventListener('afterprint',done);
   const title=document.title; document.title=resultTitle(review); // PDF 파일 이름이 된다
